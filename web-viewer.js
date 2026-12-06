@@ -220,11 +220,11 @@ const HTML = `<!doctype html>
         <button class="btn" id="btnBaseOff">Về khu AFK key</button>
       </div>
       <div class="modal-msg" id="baseState"></div>
-      <div class="trade-title sell-title">Tự bán đồ trong lồng</div>
-      <label class="check"><input type="checkbox" id="sellOn" /> Bật tự bán khi treo base</label>
+      <div class="trade-title sell-title">Tự loot lồng và bán (/sell)</div>
+      <label class="check"><input type="checkbox" id="sellOn" /> Bật tự loot lồng + /sell khi treo base</label>
       <div class="action-bar">
-        <span class="sel-info">Delay (giây)</span>
-        <input class="chat-inp" id="sellSec" type="number" min="10" value="300" />
+        <span class="sel-info">Nghỉ giữa 2 lượt (giây)</span>
+        <input class="chat-inp" id="sellSec" type="number" min="10" value="150" />
         <button class="btn btn-send" id="btnSellSave">Lưu</button>
         <button class="btn btn-go" id="btnSellNow">Bán ngay</button>
       </div>
@@ -534,7 +534,7 @@ function openAccModal(username) {
   byId("baseCmd").value = openAcc && openAcc.base ? openAcc.base.command : "/home base";
   byId("baseMove").checked = Boolean(openAcc && openAcc.base && openAcc.base.move);
   byId("sellOn").checked = Boolean(openAcc && openAcc.base && openAcc.base.sell);
-  byId("sellSec").value = (openAcc && openAcc.base && openAcc.base.sellSec) || 300;
+  byId("sellSec").value = (openAcc && openAcc.base && openAcc.base.sellSec) || 150;
   renderBaseState();
   showPanel("key", Boolean(openAcc && openAcc.trade));
   chatSig = "";

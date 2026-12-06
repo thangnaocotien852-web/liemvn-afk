@@ -113,6 +113,11 @@ const DEFAULTS = {
     worldGraceMs: 10000,
   },
   reconnect: { baseMs: 5000, maxMs: 300000, stableMs: 300000, maxFailures: 10, throttleMs: 30000 },
+  sell: {
+    command: '/sell',   // lenh mo menu ban do
+    lootSlot: 13,       // o nut ruong loot trong menu long (o giua hang 2)
+    cycleSec: 150,      // mac dinh cho giua 2 lan chay
+  },
   trade: {
     tpaCommand: '/tpa {player}',
     tpahereCommand: '/tpahere {player}',
@@ -197,6 +202,7 @@ function serializeConfig(cfg) {
     reconnect: cfg.reconnect,
     performance: cfg.performance,
     trade: cfg.trade,
+    sell: cfg.sell,
     proxy: cfg.proxy,
   }, null, 2);
 }
@@ -932,6 +938,14 @@ function findSellSlot(win) {
   return bottles.length === 1 ? bottles[0] : -1;
 }
 
+// Nut ruong loot trong menu long: o cau hinh (mac dinh 13 = o giua hang 2), khong co thi tim vat pham 'chest'
+function findLootSlot(win, want) {
+  const top = win.slots.slice(0, win.inventoryStart);
+  const w = Number(want);
+  if (Number.isInteger(w) && top[w] && top[w].name !== 'experience_bottle') return w;
+  return top.findIndex((it) => it && it.name === 'chest');
+}
+
 const BASE_VIEW_CHUNKS = 6; // tam nhin khi treo base, lon hon de giu nhieu chunk quanh bot
 
 function createWorker(accEntry, cfg, rawCfg, ui) {
@@ -1590,16 +1604,112 @@ function createWorker(accEntry, cfg, rawCfg, ui) {
         Promise.resolve(bot.activateBlock(block)).catch(() => done(null));
       });
     }
+    // ---- Tu dong loot long + /sell ----
+    const invSlots = () => { const a = []; for (let i = 9; i <= 44; i++) a.push(bot.inventory.slots[i]); return a; };
+    const freeSlots = () => invSlots().filter((x) => !x).length;
+    const canFit = (it) => {
+      if (freeSlots() > 0) return true;
+      const max = it.stackSize || 64;
+      return invSlots().some((x) => x && x.name === it.name && x.count < max);
+    };
+    const countByName = () => {
+      const m = {};
+      invSlots().forEach((x) => { if (x) m[x.name] = (m[x.name] || 0) + x.count; });
+      return m;
+    };
+    const waitWindow = (ms, trigger) => new Promise((resolve) => {
+      const done = (w) => { clearTimeout(timer); bot.removeListener('windowOpen', done); resolve(w || null); };
+      const timer = setTimeout(() => done(null), ms);
+      bot.on('windowOpen', done);
+      if (trigger) Promise.resolve().then(trigger).catch(() => {});
+    });
+    // chi lay vat pham that, bo nut/dieu huong (co ten tuy chinh, kinh, barrier)
+    const lootable = (it) => it && !plainText(it.customName) && !/glass_pane|barrier/.test(String(it.name));
+
+    // Lay het do trong kho loot. full = tui da day, con do chua lay duoc
+    const takeAll = async (lw, stillOk) => {
+      const names = {};
+      let count = 0;
+      let full = false;
+      for (let i = 0; i < lw.inventoryStart; i++) {
+        if (!stillOk()) break;
+        const it = lw.slots[i];
+        if (!lootable(it)) continue;
+        if (!canFit(it)) { full = true; break; }
+        const n = it.count;
+        try { await withTimeout(bot.clickWindow(i, 0, 1), 4000); } catch (_) {}
+        await pause(150);
+        if (lw.slots[i] && lw.slots[i].name === it.name && lw.slots[i].count === n) { full = true; break; } // khong chuyen duoc
+        names[it.name] = true;
+        count += n;
+      }
+      return { names, count, full };
+    };
+
+    // /sell: bo cac vat pham vua loot vao menu, dong menu de ban
+    const sellLoot = async (baseline, looted, stillOk) => {
+      const cur = countByName();
+      const budget = {};
+      Object.keys(looted).forEach((n) => { const g = (cur[n] || 0) - (baseline[n] || 0); if (g > 0) budget[n] = g; });
+      if (!Object.keys(budget).length) return { sold: 0 };
+      const cmd = (cfg.sell && cfg.sell.command) || '/sell';
+      const win = await waitWindow(5000, () => bot.chat(cmd));
+      if (!win) return { sold: 0, problem: 'lệnh ' + cmd + ' không mở được menu bán' };
+      let moved = 0;
+      try {
+        await pause(700);
+        const start = Number.isInteger(win.inventoryStart) ? win.inventoryStart : 27;
+        for (let i = start; i < win.slots.length; i++) {
+          if (!stillOk()) break;
+          const it = win.slots[i];
+          if (!it || isAfkKeyItem(it) || !budget[it.name] || budget[it.name] < it.count) continue;
+          const n = it.count;
+          try { await withTimeout(bot.clickWindow(i, 0, 1), 4000); } catch (_) {}
+          await pause(120);
+          if (win.slots[i] && win.slots[i].name === it.name && win.slots[i].count === n) break; // menu ban day
+          budget[it.name] -= n;
+          moved += n;
+        }
+        await pause(600);
+      } finally {
+        if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
+      }
+      await pause(800);
+      return { sold: moved };
+    };
+
     s.sellNow = async () => {
       if (s.stage !== 'AFK' || s.trade) return { ok: false, error: 'Acc phải đang treo và không giao key' };
-      if (s.selling) return { ok: false, error: 'Đang bán rồi' };
+      if (s.selling) return { ok: false, error: 'Đang chạy rồi' };
       if (bot.currentWindow) return { ok: false, error: 'Bot đang mở một menu khác' };
       s.selling = true;
-      s.lastSellAt = Date.now();
       const stillOk = () => s.alive && s.stage === 'AFK' && !s.trade;
+      const lootSlot = cfg.sell && cfg.sell.lootSlot;
       let found = 0;
-      let sold = 0;
+      let done = 0;
+      let taken = 0;
+      let sells = 0;
+      let soldItems = 0;
       let problem = '';
+      let abort = false;
+      let baseline = countByName();
+      let looted = {};
+      const gainLeft = () => {
+        const cur = countByName();
+        return Object.keys(looted).some((k) => (cur[k] || 0) > (baseline[k] || 0));
+      };
+      const doSell = async () => {
+        // menu /sell co so o co han: lap lai cho den khi het do vua loot
+        for (let pass = 0; pass < 8; pass++) {
+          const r = await sellLoot(baseline, looted, stillOk);
+          sells += 1;
+          soldItems += r.sold;
+          if (r.problem) { problem = r.problem; abort = true; break; }
+          if (!r.sold || !stillOk() || !gainLeft()) break;
+        }
+        baseline = countByName();
+        looted = {};
+      };
       try {
         const spots = bot.findBlocks({ matching: (b) => Boolean(b) && b.name === 'spawner', maxDistance: SELL_REACH, count: 16 });
         found = spots.length;
@@ -1611,40 +1721,57 @@ function createWorker(accEntry, cfg, rawCfg, ui) {
           try { bot.clearControlStates(); } catch (_) {}
         }
         for (const pos of spots) {
-          if (!stillOk()) break;
-          const win = await openByRightClick(bot.blockAt(pos));
-          if (!win) { problem = 'chuột phải nhưng không mở được menu'; continue; }
-          try {
-            await pause(700);
-            const slot = findSellSlot(win);
-            if (slot === -1) {
-              problem = 'menu không có nút Bán tất cả (' + win.slots.slice(0, win.inventoryStart).filter(Boolean).map((i) => i.name).join(', ') + ')';
-            } else if (stillOk()) {
-              await withTimeout(bot.clickWindow(slot, 0, 0), 5000);
-              sold += 1;
+          if (abort || !stillOk()) break;
+          let rounds = 0;
+          while (stillOk() && !abort && rounds++ < 40) {
+            // bot.activateBlock tu quay dau nhin vao long truoc khi chuot phai
+            const win = await openByRightClick(bot.blockAt(pos));
+            if (!win) { problem = 'chuột phải nhưng không mở được menu'; break; }
+            let res = null;
+            try {
               await pause(700);
+              const slot = findLootSlot(win, lootSlot);
+              if (slot === -1) { problem = 'menu lồng không có nút rương loot (xem sell.lootSlot trong config)'; abort = true; break; }
+              const lw = await waitWindow(3500, () => bot.clickWindow(slot, 0, 0));
+              if (!lw || lw === win) { problem = 'bấm rương nhưng không mở được kho loot'; abort = true; break; }
+              await pause(600);
+              res = await takeAll(lw, stillOk);
+            } finally {
+              if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
             }
-          } finally {
-            if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
+            Object.assign(looted, res.names);
+            taken += res.count;
+            if (res.full) {
+              await pause(400);
+              const before = freeSlots();
+              await doSell();
+              if (!abort && freeSlots() <= before) { problem = 'túi đầy nhưng bán không được thêm'; abort = true; }
+            } else if (res.count === 0) {
+              break; // long het do
+            }
+            await pause(500);
           }
-          await pause(500);
+          done += 1;
         }
+        // het mot luot: ban not so do con lai
+        if (!abort && stillOk() && Object.keys(looted).length) await doSell();
       } catch (e) {
         problem = e.message;
       } finally {
         s.selling = false;
+        s.lastSellAt = Date.now(); // delay tinh tu luc xong luot
       }
-      s.sellInfo = new Date().toLocaleTimeString('vi-VN') + ': nhấn bán ở ' + sold + '/' + found + ' lồng' + (problem ? ' · ' + problem : '');
+      s.sellInfo = new Date().toLocaleTimeString('vi-VN') + ': ' + done + '/' + found + ' lồng · lấy ' + taken + ' vật phẩm · /sell ' + sells + ' lần (' + soldItems + ' vật phẩm)' + (problem ? ' · ' + problem : '');
       ui.log(username, 'Tự bán: ' + s.sellInfo);
       if (problem) addChat('[Tự bán] ' + problem, false);
-      return sold ? { ok: true, message: s.sellInfo } : { ok: false, error: s.sellInfo };
+      return !problem || soldItems ? { ok: true, message: s.sellInfo } : { ok: false, error: s.sellInfo };
     };
     const sellTimer = setInterval(() => {
       const base = baseMode();
       if (!base || !base.sell || !s.alive || stopping || s.stage !== 'AFK' || s.trade || s.selling || bot.currentWindow) return;
       const now = Date.now();
       if (now - s.afkSince < 10000) return; // doi chunk tai xong sau khi ve base
-      if (now - s.lastSellAt < Math.max(SELL_MIN_SEC, Number(base.sellSec) || 300) * 1000) return;
+      if (now - s.lastSellAt < Math.max(SELL_MIN_SEC, Number(base.sellSec) || (cfg.sell && cfg.sell.cycleSec) || 150) * 1000) return;
       s.sellNow().catch((e) => ui.warn(username, 'Tự bán lỗi: ' + e.message));
     }, 1000);
     s.timers.add(sellTimer);
