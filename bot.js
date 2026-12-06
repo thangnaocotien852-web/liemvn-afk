@@ -68,7 +68,7 @@ function colorTag(tag) {
 
 const DEFAULTS = {
   server: { host: 'liemvn.com', port: 25565, version: '1.21.11' },
-  web: { enabled: true, port: 3000, username: 'admin', password: '' },
+  web: { enabled: true, port: 3000, username: 'admin', password: '0404' },
   accounts: [],
   multi: { staggerMs: 5000 },
   account: {
@@ -159,7 +159,7 @@ function accountsWithoutMenu(rawCfg, env) {
 // Web chua co mat khau thi tu tao va luu vao config.json
 function ensureWebPassword(rawCfg, env) {
   if (env.WEB_PASSWORD || rawCfg.web.enabled === false || rawCfg.web.password) return false;
-  rawCfg.web.password = require('crypto').randomBytes(6).toString('hex');
+  rawCfg.web.password = '0404';
   saveRawConfig(rawCfg);
   return true;
 }
