@@ -50,7 +50,7 @@ const HTML = `<!doctype html>
   header { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
   h1 { margin:0; font-size:18px; }
   .live { font-size:11px; color:var(--mut); white-space:nowrap; }
-  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:12px; }
+  .stats { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:12px; }
   .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; min-width:0; }
   .stat-lbl { color:var(--mut); font-size:11px; margin-bottom:4px; }
   .stat-val { font-size:22px; font-weight:750; font-variant-numeric:tabular-nums; }
@@ -116,6 +116,10 @@ const HTML = `<!doctype html>
   .chat-log .mine { color:var(--acc); }
   .chat-log time { color:var(--mut); margin-right:6px; font-size:10px; }
   #tradePanel:not([hidden]) ~ .chat-log, #basePanel:not([hidden]) ~ .chat-log { height:26vh; }
+  .bulk { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:12px; }
+  .bulk .chat-inp { flex:1 1 130px; } .bulk .tp-mode { flex:0 1 auto; }
+  .bulk-top { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:13px; }
+  .rowsel { width:16px; height:16px; margin-right:8px; vertical-align:middle; cursor:pointer; }
   .sell-title { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; }
   #sellSec { flex:0 1 90px; }
   .check { display:block; margin-top:8px; font-size:12px; }
@@ -151,6 +155,7 @@ const HTML = `<!doctype html>
   <div class="stats">
     <div class="stat"><div class="stat-lbl">Tổng số key</div><div class="stat-val c-key" id="totalKeysTop">0</div><div class="stat-sub" id="totalRateTop">(0 key/giờ)</div></div>
     <div class="stat"><div class="stat-lbl">Acc đang AFK</div><div class="stat-val c-acc" id="afkCount">0/0</div><div class="stat-sub" id="onlineSub">0 bot đang kết nối</div></div>
+    <div class="stat"><div class="stat-lbl">Doanh thu/giờ (base)</div><div class="stat-val c-ok" id="revTotal">-</div><div class="stat-sub" id="revSub">chưa đo</div></div>
     <div class="stat"><div class="stat-lbl">RAM bot tiêu thụ</div><div class="stat-val" id="ramUsed">-</div><div class="stat-sub" id="ramPct">-</div><div class="bar"><i id="ramBar"></i></div></div>
     <div class="stat"><div class="stat-lbl">RAM toàn máy</div><div class="stat-val" id="sysPct">-</div><div class="stat-sub" id="sysUsed">-</div><div class="bar"><i id="sysBar"></i></div></div>
   </div>
@@ -169,13 +174,55 @@ const HTML = `<!doctype html>
     <button class="btn btn-send" id="btnOpenAdd">+ Thêm acc</button>
     <input class="chat-inp" id="allInput" type="text" placeholder="Chat / lệnh cho tất cả acc..." />
     <button class="btn" id="btnSendAll">Gửi tất cả</button>
+    <label class="check"><input type="checkbox" id="selAll" /> Chọn tất cả</label>
+  </div>
+  <div class="bulk" id="bulkPanel" hidden>
+    <div class="bulk-top"><span>Đã chọn <b id="bulkCount">0</b> acc: mọi lệnh dưới đây áp dụng cho các acc này</span><button class="btn btn-sm" id="bulkClear">Bỏ chọn</button></div>
+    <div class="action-bar">
+      <button class="btn btn-go" data-bulk="start">Chạy</button>
+      <button class="btn btn-drop1" data-bulk="stop">Dừng</button>
+      <button class="btn" data-bulk="relog">Relog</button>
+    </div>
+    <div class="action-bar">
+      <input class="chat-inp" id="bulkChat" type="text" placeholder="Chat / lệnh cho các acc đã chọn..." autocomplete="off" />
+      <button class="btn btn-send" id="bulkChatBtn">Gửi</button>
+    </div>
+    <div class="trade-title sell-title">Treo base</div>
+    <div class="action-bar">
+      <input class="chat-inp" id="bulkBaseCmd" type="text" placeholder="Lệnh về base, VD: /home base" autocomplete="off" />
+    </div>
+    <label class="check"><input type="checkbox" id="bulkMove" /> Vẫn đi lại, nhảy chống AFK</label>
+    <div class="action-bar">
+      <button class="btn btn-go" id="bulkBaseOn">Treo ở base</button>
+      <button class="btn" id="bulkBaseOff">Về khu AFK key</button>
+    </div>
+    <div class="trade-title sell-title">Tự bán đồ trong lồng</div>
+    <label class="check"><input type="checkbox" id="bulkSellOn" checked /> Bật tự bán khi treo base</label>
+    <div class="action-bar">
+      <select class="chat-inp tp-mode" id="bulkSellMode"><option value="button">Bấm nút BÁN TẤT CẢ (cũ)</option><option value="loot">Loot rương giữa + /sell</option></select>
+      <span class="sel-info">Nghỉ (giây)</span>
+      <input class="chat-inp" id="bulkSellSec" type="number" min="10" value="300" style="flex:0 1 90px" />
+      <button class="btn btn-send" id="bulkSellSave">Lưu</button>
+      <button class="btn btn-go" id="bulkSellNow">Bán ngay</button>
+    </div>
+    <div class="trade-title sell-title">Giao key</div>
+    <div class="action-bar">
+      <input class="chat-inp" id="bulkTpName" type="text" placeholder="Tên người nhận" autocomplete="off" />
+      <select class="chat-inp tp-mode" id="bulkTpMode"><option value="tpa">Bot tới họ (/tpa)</option><option value="tpahere">Kéo họ tới (/tpahere)</option></select>
+      <button class="btn btn-send" id="bulkTp">Gửi TP</button>
+    </div>
+    <div class="action-bar">
+      <button class="btn btn-dropAll" id="bulkThrowAll">Ném hết key</button>
+      <button class="btn btn-go" id="bulkTradeEnd">Xong, về AFK</button>
+    </div>
+    <div class="modal-msg" id="bulkMsg"></div>
   </div>
   <div id="ctlMsg"></div>
 
   <div class="table-card">
     <table>
-      <thead><tr><th>Tên</th><th>Đang đứng ở đâu</th><th>Số key</th><th>Key/giờ</th><th>Vào gần nhất</th><th>Out gần nhất</th><th>Điều khiển</th></tr></thead>
-      <tbody id="rows"><tr><td colspan="7" class="empty">Đang tải...</td></tr></tbody>
+      <thead><tr><th>Tên</th><th>Đang đứng ở đâu</th><th>Số key</th><th>Key/giờ</th><th>Doanh thu/giờ</th><th>Vào gần nhất</th><th>Out gần nhất</th><th>Điều khiển</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="8" class="empty">Đang tải...</td></tr></tbody>
     </table>
   </div>
   <div class="logs" id="logBox">Chưa có log</div>
@@ -220,11 +267,13 @@ const HTML = `<!doctype html>
         <button class="btn" id="btnBaseOff">Về khu AFK key</button>
       </div>
       <div class="modal-msg" id="baseState"></div>
+      <div class="modal-msg" id="revState"></div>
       <div class="trade-title sell-title">Tự loot lồng và bán (/sell)</div>
-      <label class="check"><input type="checkbox" id="sellOn" /> Bật tự loot lồng + /sell khi treo base</label>
+      <label class="check"><input type="checkbox" id="sellOn" /> Bật tự bán khi treo base</label>
       <div class="action-bar">
-        <span class="sel-info">Nghỉ giữa 2 lượt (giây)</span>
-        <input class="chat-inp" id="sellSec" type="number" min="10" value="150" />
+        <select class="chat-inp tp-mode" id="sellMode"><option value="button">Bấm nút BÁN TẤT CẢ (cũ)</option><option value="loot">Loot rương giữa + /sell</option></select>
+        <span class="sel-info">Nghỉ (giây)</span>
+        <input class="chat-inp" id="sellSec" type="number" min="10" value="300" />
         <button class="btn btn-send" id="btnSellSave">Lưu</button>
         <button class="btn btn-go" id="btnSellNow">Bán ngay</button>
       </div>
@@ -498,6 +547,9 @@ function renderBaseState() {
   if (!a) return;
   setText("sellState", a.sellInfo ? "Lần gần nhất " + a.sellInfo : "Chưa bán lần nào");
   var on = a.base && a.base.on;
+  setText("revState", a.revenueHour != null
+    ? "Doanh thu: " + fmtMoney(a.revenueHour) + " $/giờ (đo " + (a.revenueMin || 0) + " phút) · Tiền hiện tại: " + fmtMoney(a.money)
+    : (a.moneyNote || (a.money != null ? "Tiền hiện tại: " + fmtMoney(a.money) + " · đang đo doanh thu..." : "Chưa đo doanh thu (cần acc đang treo)")));
   setText("baseState", on ? "Đang chọn treo base bằng " + a.base.command + ". Tạm tắt relog 45 phút." : "Đang chọn khu AFK key.");
 }
 function loadChat() {
@@ -534,7 +586,8 @@ function openAccModal(username) {
   byId("baseCmd").value = openAcc && openAcc.base ? openAcc.base.command : "/home base";
   byId("baseMove").checked = Boolean(openAcc && openAcc.base && openAcc.base.move);
   byId("sellOn").checked = Boolean(openAcc && openAcc.base && openAcc.base.sell);
-  byId("sellSec").value = (openAcc && openAcc.base && openAcc.base.sellSec) || 150;
+  byId("sellSec").value = (openAcc && openAcc.base && openAcc.base.sellSec) || 300;
+  byId("sellMode").value = (openAcc && openAcc.base && openAcc.base.sellMode) === "loot" ? "loot" : "button";
   renderBaseState();
   showPanel("key", Boolean(openAcc && openAcc.trade));
   chatSig = "";
@@ -608,7 +661,7 @@ function loadInfo() {
     .then(function(data) {
       var list = data && Array.isArray(data.accounts) ? data.accounts : [];
       latestAccounts = list;
-      var totalKeys = 0, totalRate = 0, afk = 0, stoppedNames = [];
+      var totalKeys = 0, totalRate = 0, afk = 0, stoppedNames = [], revSum = 0, revN = 0;
       var html = list.map(function(a) {
         var keys = Number(a.afkKeys != null ? a.afkKeys : (a.keys != null ? a.keys : 0)) || 0;
         totalKeys += keys;
@@ -616,11 +669,13 @@ function loadInfo() {
         totalRate += info.rate;
         if (String(a.stage).toUpperCase() === "AFK") afk++;
         if (info.stopped) stoppedNames.push(a.username || "?");
+        if (a.revenueHour != null && a.base && a.base.on) { revSum += a.revenueHour; revN++; }
         return '<tr class="acc-row" data-acc="' + esc(a.username || "") + '" title="' + esc(a.lastDisconnectReason || "") + '">' +
-          '<td data-l="Tên"><span class="dot ' + info.statusClass + '"></span><b>' + esc(a.username) + '</b><span class="stage">' + esc(a.stage || "-") + (a.base && a.base.on ? " · AFK base" : "") + (a.trade ? " · đang giao key cho " + esc(a.trade.player) : "") + '</span></td>' +
+          '<td data-l="Tên"><input type="checkbox" class="rowsel" data-sel="' + esc(a.username || "") + '"' + (selected[a.username] ? " checked" : "") + ' /><span class="dot ' + info.statusClass + '"></span><b>' + esc(a.username) + '</b><span class="stage">' + esc(a.stage || "-") + (a.base && a.base.on ? " · AFK base" : "") + (a.trade ? " · đang giao key cho " + esc(a.trade.player) : "") + '</span></td>' +
           '<td data-l="Đang đứng ở đâu">' + esc(fmtPos(a)) + '</td>' +
           '<td data-l="Số key" class="key">' + esc(keys) + '</td>' +
           '<td data-l="Key/giờ" class="rate">' + esc(info.rate) + '/h</td>' +
+          '<td data-l="Doanh thu/giờ" class="rate">' + esc(fmtRev(a)) + '</td>' +
           '<td data-l="Vào gần nhất">' + esc(fmtTime(info.joinAt)) + '</td>' +
           '<td data-l="Out gần nhất">' + esc(fmtTime(info.outAt)) + '</td>' +
           '<td data-l="Điều khiển" class="ctl">' + (info.stopped
@@ -632,7 +687,10 @@ function loadInfo() {
       setText("totalKeysTop", String(totalKeys));
       setText("totalRateTop", "(" + totalRate + " key/giờ)");
       setText("afkCount", afk + "/" + list.length);
-      setRows(html || '<tr><td colspan="7" class="empty">Chưa có tài khoản, bấm + Thêm acc</td></tr>');
+      setText("revTotal", revN ? fmtMoney(revSum) + " $/giờ" : "-");
+      setText("revSub", revN ? revN + " acc treo base đang đo" : "chưa đo được");
+      pruneSelection(list);
+      setRows(html || '<tr><td colspan="8" class="empty">Chưa có tài khoản, bấm + Thêm acc</td></tr>');
       var alertEl = byId("alertBox");
       alertEl.style.display = stoppedNames.length ? "block" : "none";
       alertEl.textContent = stoppedNames.length ? "Cảnh báo acc đã dừng/quit: " + stoppedNames.join(", ") : "";
@@ -654,6 +712,12 @@ function loadInfo() {
 byId("rows").addEventListener("click", function(e) {
   var row = e.target.closest("tr.acc-row");
   if (!row || !row.dataset.acc) return;
+  var cb = e.target.closest("input.rowsel");
+  if (cb) {
+    if (cb.checked) selected[row.dataset.acc] = true; else delete selected[row.dataset.acc];
+    updateBulk(latestAccounts.length);
+    return;
+  }
   var btn = e.target.closest("button[data-act]");
   if (btn) control({ action: btn.dataset.act, username: row.dataset.acc });
   else openAccModal(row.dataset.acc);
@@ -666,6 +730,88 @@ byId("btnReloadInv").addEventListener("click", function() { setModalMsg("Đang l
 byId("btnSendChat").addEventListener("click", sendAccChat);
 byId("chatInput").addEventListener("keydown", function(e) { if (e.key === "Enter") sendAccChat(); });
 document.addEventListener("visibilitychange", function() { if (!document.hidden) loadInfo(); });
+
+var selected = {};
+function fmtMoney(n) {
+  var v = Number(n) || 0;
+  var sign = v < 0 ? "-" : "";
+  var x = Math.abs(v);
+  if (x >= 1e9) return sign + (x / 1e9).toFixed(2) + " tỷ";
+  if (x >= 1e6) return sign + (x / 1e6).toFixed(2) + " triệu";
+  return sign + Math.round(x).toLocaleString("vi-VN");
+}
+function fmtRev(a) {
+  if (a.revenueHour == null) return a.moneyNote ? "không đọc được" : "-";
+  return fmtMoney(a.revenueHour) + " $/giờ (đo " + (a.revenueMin || 0) + " phút)";
+}
+function selNames() { return Object.keys(selected).filter(function(k) { return selected[k]; }); }
+function pruneSelection(list) {
+  var have = {};
+  list.forEach(function(a) { have[a.username] = true; });
+  Object.keys(selected).forEach(function(k) { if (!have[k]) delete selected[k]; });
+  updateBulk(list.length);
+}
+function updateBulk(total) {
+  var n = selNames().length;
+  byId("bulkPanel").hidden = n === 0;
+  setText("bulkCount", String(n));
+  var all = byId("selAll");
+  all.checked = total > 0 && n === total;
+}
+function setBulkMsg(msg, isErr) {
+  setText("bulkMsg", msg || "");
+  byId("bulkMsg").style.color = isErr ? "var(--err)" : "var(--mut)";
+}
+function bulkCmd(body, confirmText) {
+  var names = selNames();
+  if (!names.length) { setBulkMsg("Chưa chọn acc nào", true); return; }
+  if (confirmText && !confirm(confirmText.replace("{n}", names.length))) return;
+  body.usernames = names;
+  setBulkMsg("Đang gửi lệnh cho " + names.length + " acc...");
+  postJson("/api/control", body)
+    .then(function(res) { setBulkMsg(res.error || res.message || "Đã thực hiện", !res.ok); loadInfo(); })
+    .catch(function(e) { setBulkMsg("Lỗi kết nối: " + e.message, true); });
+}
+byId("selAll").addEventListener("change", function() {
+  var on = byId("selAll").checked;
+  selected = {};
+  if (on) latestAccounts.forEach(function(a) { selected[a.username] = true; });
+  lastRowsHtml = "";
+  loadInfo();
+});
+byId("bulkClear").addEventListener("click", function() { selected = {}; lastRowsHtml = ""; loadInfo(); });
+Array.prototype.forEach.call(document.querySelectorAll("button[data-bulk]"), function(b) {
+  b.addEventListener("click", function() {
+    bulkCmd({ action: b.dataset.bulk }, b.dataset.bulk === "stop" ? "Dừng {n} acc đã chọn?" : "");
+  });
+});
+function bulkChat() {
+  var inp = byId("bulkChat");
+  var t = inp.value.trim();
+  if (!t) return;
+  bulkCmd({ action: "chat", text: t });
+  inp.value = "";
+}
+byId("bulkChatBtn").addEventListener("click", bulkChat);
+byId("bulkChat").addEventListener("keydown", function(e) { if (e.key === "Enter") bulkChat(); });
+function bulkBase(on) {
+  var cmd = byId("bulkBaseCmd").value.trim();
+  if (on && !cmd) { setBulkMsg("Nhập lệnh về base, VD: /home base", true); return; }
+  bulkCmd({ action: "base", on: on, command: cmd, move: byId("bulkMove").checked });
+}
+byId("bulkBaseOn").addEventListener("click", function() { bulkBase(true); });
+byId("bulkBaseOff").addEventListener("click", function() { bulkBase(false); });
+byId("bulkSellSave").addEventListener("click", function() {
+  bulkCmd({ action: "sell", sell: byId("bulkSellOn").checked, seconds: Number(byId("bulkSellSec").value), mode: byId("bulkSellMode").value });
+});
+byId("bulkSellNow").addEventListener("click", function() { bulkCmd({ action: "sell_now" }); });
+byId("bulkTp").addEventListener("click", function() {
+  var p = byId("bulkTpName").value.trim();
+  if (!p) { setBulkMsg("Nhập tên người nhận", true); return; }
+  bulkCmd({ action: "trade_tp", player: p, mode: byId("bulkTpMode").value }, "Gửi TP của {n} acc tới người này? Họ phải chấp nhận từng yêu cầu.");
+});
+byId("bulkThrowAll").addEventListener("click", function() { bulkCmd({ action: "trade_throw", amount: "all" }, "Ném HẾT key của {n} acc đã chọn?"); });
+byId("bulkTradeEnd").addEventListener("click", function() { bulkCmd({ action: "trade_end" }); });
 
 function ctlMsg(msg, isErr) {
   setText("ctlMsg", msg);
@@ -778,10 +924,16 @@ function setBase(on) {
     function() { return on ? "Đã chuyển sang AFK base" : "Đã chuyển về khu AFK key"; });
 }
 function saveSell() {
-  tradeCmd({ action: "sell", sell: byId("sellOn").checked, seconds: Number(byId("sellSec").value) },
+  tradeCmd({ action: "sell", sell: byId("sellOn").checked, seconds: Number(byId("sellSec").value), mode: byId("sellMode").value },
     function() { return "Đã lưu cài đặt tự bán"; });
 }
 byId("btnSellSave").addEventListener("click", saveSell);
+function modeDefault(modeId, secId) {
+  var v = byId(secId);
+  if (v.value === "150" || v.value === "300") v.value = byId(modeId).value === "loot" ? "150" : "300";
+}
+byId("sellMode").addEventListener("change", function() { modeDefault("sellMode", "sellSec"); });
+byId("bulkSellMode").addEventListener("change", function() { modeDefault("bulkSellMode", "bulkSellSec"); });
 byId("sellOn").addEventListener("change", saveSell);
 byId("btnSellNow").addEventListener("click", function() {
   tradeCmd({ action: "sell_now" }, function(res) { return res.message; });

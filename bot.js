@@ -116,7 +116,10 @@ const DEFAULTS = {
   sell: {
     command: '/sell',   // lenh mo menu ban do
     lootSlot: 13,       // o nut ruong loot trong menu long (o giua hang 2)
-    cycleSec: 150,      // mac dinh cho giua 2 lan chay
+    mode: 'button',     // 'button' = bam nut BAN TAT CA (cu) | 'loot' = loot ruong + /sell
+    cycleSec: 300,      // mac dinh cho giua 2 lan chay (loot: nen dat 150)
+    moneyRegex: 'ti[ềe]n[^0-9]{0,6}([0-9][0-9.,]*)', // dong 'Tien' tren bang diem de do doanh thu
+    moneyPollSec: 30,   // chu ky doc so tien
   },
   trade: {
     tpaCommand: '/tpa {player}',
@@ -946,6 +949,39 @@ function findLootSlot(win, want) {
   return top.findIndex((it) => it && it.name === 'chest');
 }
 
+// Doc so tien tu bang diem ben phai (scoreboard / team). Tra ve so nguyen hoac null
+function readMoney(bot, re) {
+  const txt = (v) => {
+    if (v == null) return '';
+    if (typeof v === 'string') return v;
+    if (typeof v.toString === 'function' && v.toString !== Object.prototype.toString) {
+      const t = v.toString();
+      if (t && t !== '[object Object]') return t;
+    }
+    return plainText(v);
+  };
+  const lines = [];
+  try {
+    Object.values(bot.scoreboards || {}).forEach((sb) => {
+      const items = (sb && sb.itemsMap) || {};
+      Object.keys(items).forEach((k) => { const it = items[k] || {}; lines.push(txt(it.displayName) + ' ' + txt(it.name)); });
+    });
+  } catch (_) {}
+  try {
+    Object.values(bot.teams || {}).forEach((t) => {
+      if (t) lines.push(txt(t.prefix) + (Array.isArray(t.members) ? t.members.join('') : '') + txt(t.suffix));
+    });
+  } catch (_) {}
+  for (const line of lines) {
+    const clean = line.replace(/§./g, '').normalize('NFC');
+    const m = re.exec(clean);
+    if (!m) continue;
+    const digits = String(m[1]).replace(/[^0-9]/g, '');
+    if (digits && digits.length < 16) return Number(digits);
+  }
+  return null;
+}
+
 const BASE_VIEW_CHUNKS = 6; // tam nhin khi treo base, lon hon de giu nhieu chunk quanh bot
 
 function createWorker(accEntry, cfg, rawCfg, ui) {
@@ -977,6 +1013,7 @@ function createWorker(accEntry, cfg, rawCfg, ui) {
   }
   let staggerTimer = null; // timer duy nhat cho moi lan vao lai
   let waitStage = 'STOPPED';
+  const moneyLog = []; // mau so tien theo thoi gian de tinh doanh thu 1h
 
   function clearPending() {
     if (staggerTimer) {
@@ -1678,7 +1715,7 @@ function createWorker(accEntry, cfg, rawCfg, ui) {
       return { sold: moved };
     };
 
-    s.sellNow = async () => {
+    s.sellLoot = async () => {
       if (s.stage !== 'AFK' || s.trade) return { ok: false, error: 'Acc phải đang treo và không giao key' };
       if (s.selling) return { ok: false, error: 'Đang chạy rồi' };
       if (bot.currentWindow) return { ok: false, error: 'Bot đang mở một menu khác' };
@@ -1766,12 +1803,79 @@ function createWorker(accEntry, cfg, rawCfg, ui) {
       if (problem) addChat('[Tự bán] ' + problem, false);
       return !problem || soldItems ? { ok: true, message: s.sellInfo } : { ok: false, error: s.sellInfo };
     };
+    // Do tien dinh ky (khi dang treo) de tinh doanh thu
+    let moneyRe = null;
+    try { moneyRe = new RegExp((cfg.sell && cfg.sell.moneyRegex) || 'ti[ềe]n[^0-9]{0,6}([0-9][0-9.,]*)', 'i'); } catch (_) { moneyRe = /ti[ềe]n[^0-9]{0,6}([0-9][0-9.,]*)/i; }
+    const moneyTimer = setInterval(() => {
+      if (!s.alive || stopping || s.stage !== 'AFK') return;
+      const v = readMoney(bot, moneyRe);
+      if (v == null) { s.moneyMiss = (s.moneyMiss || 0) + 1; return; }
+      s.moneyMiss = 0;
+      moneyLog.push({ t: Date.now(), v: v });
+      while (moneyLog.length > 1 && Date.now() - moneyLog[0].t > 3660000) moneyLog.shift();
+    }, Math.max(2, Number(cfg.sell && cfg.sell.moneyPollSec) || 30) * 1000);
+    s.timers.add(moneyTimer);
+    s.sellButton = async () => {
+      if (s.stage !== 'AFK' || s.trade) return { ok: false, error: 'Acc phải đang treo và không giao key' };
+      if (s.selling) return { ok: false, error: 'Đang bán rồi' };
+      if (bot.currentWindow) return { ok: false, error: 'Bot đang mở một menu khác' };
+      s.selling = true;
+      s.lastSellAt = Date.now();
+      const stillOk = () => s.alive && s.stage === 'AFK' && !s.trade;
+      let found = 0;
+      let sold = 0;
+      let problem = '';
+      try {
+        const spots = bot.findBlocks({ matching: (b) => Boolean(b) && b.name === 'spawner', maxDistance: SELL_REACH, count: 16 });
+        found = spots.length;
+        if (!found) problem = 'không thấy lồng trong tầm ' + SELL_REACH + ' block';
+        else {
+          // cam o trong de chuot phai khong kich hoat vat pham dang cam
+          const empty = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((i) => !bot.inventory.slots[36 + i]);
+          if (empty !== undefined) bot.setQuickBarSlot(empty);
+          try { bot.clearControlStates(); } catch (_) {}
+        }
+        for (const pos of spots) {
+          if (!stillOk()) break;
+          const win = await openByRightClick(bot.blockAt(pos));
+          if (!win) { problem = 'chuột phải nhưng không mở được menu'; continue; }
+          try {
+            await pause(700);
+            const slot = findSellSlot(win);
+            if (slot === -1) {
+              problem = 'menu không có nút Bán tất cả (' + win.slots.slice(0, win.inventoryStart).filter(Boolean).map((i) => i.name).join(', ') + ')';
+            } else if (stillOk()) {
+              await withTimeout(bot.clickWindow(slot, 0, 0), 5000);
+              sold += 1;
+              await pause(700);
+            }
+          } finally {
+            if (bot.currentWindow) bot.closeWindow(bot.currentWindow);
+          }
+          await pause(500);
+        }
+      } catch (e) {
+        problem = e.message;
+      } finally {
+        s.selling = false;
+      }
+      s.sellInfo = new Date().toLocaleTimeString('vi-VN') + ': nhấn bán ở ' + sold + '/' + found + ' lồng' + (problem ? ' · ' + problem : '');
+      ui.log(username, 'Tự bán: ' + s.sellInfo);
+      if (problem) addChat('[Tự bán] ' + problem, false);
+      return sold ? { ok: true, message: s.sellInfo } : { ok: false, error: s.sellInfo };
+    };
+    // Cach ban: 'button' = bam nut BAN TAT CA (logic cu, mac dinh), 'loot' = loot ruong giua + /sell
+    s.sellNow = () => {
+      const base = baseMode();
+      const mode = (base && base.sellMode) || (cfg.sell && cfg.sell.mode) || 'button';
+      return mode === 'loot' ? s.sellLoot() : s.sellButton();
+    };
     const sellTimer = setInterval(() => {
       const base = baseMode();
       if (!base || !base.sell || !s.alive || stopping || s.stage !== 'AFK' || s.trade || s.selling || bot.currentWindow) return;
       const now = Date.now();
       if (now - s.afkSince < 10000) return; // doi chunk tai xong sau khi ve base
-      if (now - s.lastSellAt < Math.max(SELL_MIN_SEC, Number(base.sellSec) || (cfg.sell && cfg.sell.cycleSec) || 150) * 1000) return;
+      if (now - s.lastSellAt < Math.max(SELL_MIN_SEC, Number(base.sellSec) || (cfg.sell && cfg.sell.cycleSec) || 300) * 1000) return;
       s.sellNow().catch((e) => ui.warn(username, 'Tự bán lỗi: ' + e.message));
     }, 1000);
     s.timers.add(sellTimer);
@@ -1963,6 +2067,16 @@ function createWorker(accEntry, cfg, rawCfg, ui) {
         afkKeyLabel: (current && current.afkKeyLabel) ? current.afkKeyLabel : (state.afkKeyLabel || 'Chìa Rương AFK'),
         failures: failures,
         trade: current && current.alive && current.tradeInfo ? current.tradeInfo() : null,
+        money: moneyLog.length ? moneyLog[moneyLog.length - 1].v : null,
+        revenueHour: (() => {
+          if (moneyLog.length < 2) return null;
+          const f = moneyLog[0];
+          const l = moneyLog[moneyLog.length - 1];
+          const span = (l.t - f.t) / 1000;
+          return span < 60 ? null : Math.round(((l.v - f.v) / span) * 3600);
+        })(),
+        revenueMin: moneyLog.length > 1 ? Math.round((moneyLog[moneyLog.length - 1].t - moneyLog[0].t) / 60000) : 0,
+        moneyNote: !moneyLog.length && current && current.alive && (current.moneyMiss || 0) >= 3 ? 'Không đọc được dòng Tiền trên bảng điểm' : '',
       };
     },
   };
@@ -2215,7 +2329,8 @@ __pixelBanner.showRunBanner('LIEMVN MULTI-AFK', 'DANG CHAY');
       const sec = Number(cmd.seconds);
       if (!Number.isInteger(sec) || sec < SELL_MIN_SEC || sec > 86400) return { ok: false, error: 'Delay bán từ ' + SELL_MIN_SEC + ' đến 86400 giây' };
       // chi doi cai dat ban, khong warp lai
-      acc.base = Object.assign({ on: false, command: '/home base', move: false }, acc.base, { sell: Boolean(cmd.sell), sellSec: sec });
+      const mode = cmd.mode === 'loot' ? 'loot' : 'button';
+      acc.base = Object.assign({ on: false, command: '/home base', move: false }, acc.base, { sell: Boolean(cmd.sell), sellSec: sec, sellMode: mode });
       saveRawConfig(rawCfg);
       return { ok: true };
     }
@@ -2250,6 +2365,40 @@ __pixelBanner.showRunBanner('LIEMVN MULTI-AFK', 'DANG CHAY');
     return { ok: true };
   }
 
+  const BULK_ACTIONS = new Set(['start', 'stop', 'relog', 'base', 'sell', 'sell_now', 'trade_tp', 'trade_throw', 'trade_end', 'chat']);
+  const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Mot lenh cho nhieu acc, lan luot co khoang nghi de khong bi server coi la spam
+  async function runBulk(cmd) {
+    const names = Array.from(new Set((Array.isArray(cmd.usernames) ? cmd.usernames : []).map((x) => String(x).trim()).filter(Boolean))).slice(0, 200);
+    if (!names.length) return { ok: false, error: 'Chưa chọn acc nào' };
+    if (!BULK_ACTIONS.has(cmd.action)) return { ok: false, error: 'Lệnh này không dùng cho nhiều acc' };
+    const gap = cmd.action === 'trade_tp' ? 2000 : cmd.action === 'chat' ? 1200 : 150;
+    let okN = 0;
+    const errs = [];
+    try {
+      for (let i = 0; i < names.length; i++) {
+        const n = names[i];
+        let r;
+        try {
+          if (cmd.action === 'chat') {
+            const text = String(cmd.text || '').trim().slice(0, 256);
+            const w = findWorker(n);
+            if (!text) r = { ok: false, error: 'nội dung rỗng' };
+            else if (!w || !w.getBot()) r = { ok: false, error: 'chưa online' };
+            else { w.sendChat(text); r = { ok: true }; }
+          } else {
+            const p = runControl(Object.assign({}, cmd, { username: n, usernames: undefined }));
+            // bán cả lượt mất nhiều phút: coi là đã bắt đầu nếu sau 1,5s chưa có lỗi
+            r = cmd.action === 'sell_now' ? await Promise.race([Promise.resolve(p), sleepMs(1500).then(() => ({ ok: true }))]) : await p;
+          }
+        } catch (e) { r = { ok: false, error: e.message }; }
+        if (r && r.ok) okN += 1; else errs.push(n + ': ' + ((r && r.error) || 'lỗi'));
+        if (i < names.length - 1) await sleepMs(gap);
+      }
+    } finally { saveEnabled(); }
+    return { ok: okN > 0, message: 'Thành công ' + okN + '/' + names.length, error: errs.length ? 'Thành công ' + okN + '/' + names.length + ' · ' + errs.slice(0, 4).join(' | ') : undefined };
+  }
+
   const webHandlers = {
     cfg: cfg,
     getLicense: () => ({ tier: licInfo.tier, name: licInfo.name, exp: licInfo.exp, max: licInfo.max }),
@@ -2261,6 +2410,7 @@ __pixelBanner.showRunBanner('LIEMVN MULTI-AFK', 'DANG CHAY');
     },
     getLogs: () => ui.getLogs(),
     onControl(cmd) {
+      if (cmd && Array.isArray(cmd.usernames)) return runBulk(cmd);
       const result = runControl(cmd);
       saveEnabled();
       return result;
