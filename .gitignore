@@ -1,0 +1,9 @@
+node_modules/
+config.json
+state_*.json
+*.bak
+*.tmp
+*.zip
+*.log
+ram-status.json
+.env

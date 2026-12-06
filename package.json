@@ -1,0 +1,19 @@
+{
+  "name": "liemvn-afk-bot",
+  "version": "1.0.0",
+  "private": true,
+  "main": "bot.js",
+  "scripts": {
+    "start": "node bot.js",
+    "discover": "node bot.js --discover"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "https-proxy-agent": "^9.1.0",
+    "mineflayer": "latest",
+    "prismarine-nbt": "^2.8.0",
+    "socks": "^2.8.11"
+  }
+}
