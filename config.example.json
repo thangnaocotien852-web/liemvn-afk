@@ -1,0 +1,113 @@
+{
+  "server": {
+    "host": "liemvn.com",
+    "port": 25565,
+    "version": "1.21.11"
+  },
+  "web": {
+    "enabled": true,
+    "port": 3000,
+    "username": "admin",
+    "password": ""
+  },
+  "accounts": [],
+  "multi": {
+    "staggerMs": 5000
+  },
+  "account": {
+    "username": "",
+    "password": "",
+    "register": false,
+    "dialog": {
+      "enabled": true,
+      "inputKey": null,
+      "buttonRegex": "log ?in|đăng nhập",
+      "registerButtonRegex": "create account|tạo tài khoản|register|create"
+    }
+  },
+  "lobby": {
+    "menuItem": {
+      "name": "nether_star",
+      "hotbarSlot": null
+    },
+    "smpClick": {
+      "slot": 24,
+      "itemName": null,
+      "displayRegex": null
+    },
+    "smpReadyRegex": null,
+    "warpCommand": "/warp afk",
+    "warpConfirmRegex": null
+  },
+  "keys": {
+    "chatRegex": null,
+    "target": 1000
+  },
+  "webhook": {
+    "url": "",
+    "username": "AFK Bot"
+  },
+  "discord": {
+    "webhookUrl": ""
+  },
+  "patterns": {
+    "ban": "(you are banned|permanently banned|bị ban|bị cấm)",
+    "wrongPassword": "(wrong password|incorrect password|sai mật khẩu|mật khẩu không đúng)"
+  },
+  "afk": {
+    "minMs": 12000,
+    "maxMs": 28000,
+    "jumpChance": 0.35,
+    "moveChance": 0.65,
+    "sneakChance": 0.25
+  },
+  "timing": {
+    "joinTimeoutMs": 120000,
+    "keepAliveTimeoutMs": 90000,
+    "loginDelayMs": 4000,
+    "loginRetries": 3,
+    "loginRetryGapMs": 6000,
+    "dialogDelayMs": 1500,
+    "menuTimeoutMs": 40000,
+    "windowTimeoutMs": 20000,
+    "clickDelayMs": 2000,
+    "transferTimeoutMs": 30000,
+    "settleMs": 8000,
+    "warpRetries": 3,
+    "warpConfirmMs": 15000,
+    "heartbeatMs": 300000,
+    "worldGraceMs": 10000
+  },
+  "reconnect": {
+    "baseMs": 5000,
+    "maxMs": 300000,
+    "stableMs": 300000,
+    "maxFailures": 10,
+    "throttleMs": 30000
+  },
+  "trade": {
+    "tpaCommand": "/tpa {player}",
+    "tpahereCommand": "/tpahere {player}",
+    "maxDistance": 6
+  },
+  "performance": {
+    "viewChunks": 2,
+    "disablePlugins": [
+      "anvil",
+      "book",
+      "boss_bar",
+      "command_block",
+      "craft",
+      "creative",
+      "enchantment_table",
+      "explosion",
+      "fishing",
+      "furnace",
+      "particle",
+      "rain",
+      "sound",
+      "title",
+      "villager"
+    ]
+  }
+}

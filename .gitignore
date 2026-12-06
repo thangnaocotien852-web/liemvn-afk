@@ -1,0 +1,13 @@
+config.json
+*.bak
+disconnect.log*
+.last-accounts.json
+.update-url
+state*
+ram-status.json
+backup/
+node_modules/
+keys/
+keygen.js
+license.key
+.license-seen
