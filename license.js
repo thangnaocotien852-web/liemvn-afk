@@ -13,6 +13,7 @@ const KEY_FILE = path.join(DIR, 'license.key');
 const PUB_FILE = path.join(DIR, 'license-pub.json');
 const SEEN_FILE = path.join(DIR, '.license-seen');
 const PREFIX = 'LIEM-';
+const TIER_NAMES = ['', 'MEM', 'VIP', 'VVIP', 'MVIP', 'VVP', 'OWNER'];
 
 const b64u = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s) => Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
@@ -47,17 +48,33 @@ function verifyKey(key, pub) {
   const pk = pub || loadPublicKey();
   if (!pk) return { ok: false, reason: 'Thiếu file license-pub.json (chạy bash update.sh để tải lại)' };
   const dot = k.indexOf('.');
-  if (dot < 0) return { ok: false, reason: 'Key không đúng định dạng' };
-  const body = k.slice(PREFIX.length, dot);
-  let sig, info;
-  try {
-    sig = unb64u(k.slice(dot + 1));
-    info = JSON.parse(unb64u(body).toString('utf8'));
-  } catch (_) { return { ok: false, reason: 'Key không đúng định dạng' }; }
-  let valid = false;
-  try { valid = crypto.verify(null, Buffer.from(body), pk, sig); } catch (_) {}
-  if (!valid || !info || typeof info !== 'object' || !info.i) return { ok: false, reason: 'Key không hợp lệ' };
-  const out = { id: String(info.i), name: String(info.n || ''), exp: Number(info.e) || 0, hw: info.h ? String(info.h) : '', max: Number(info.m) || 0, tier: info.t ? String(info.t).slice(0, 8) : '' };
+  let out;
+  if (dot < 0) {
+    // Dinh dang ngan (nhi phan): [2][id 5B][han 4B][cap 1B][max 1B][co hw 1B][hw 6B?] + chu ky 64B
+    let raw;
+    try { raw = unb64u(k.slice(PREFIX.length)); } catch (_) { return { ok: false, reason: 'Key không đúng định dạng' }; }
+    if (raw.length < 77 || raw[0] !== 2) return { ok: false, reason: 'Key không đúng định dạng' };
+    const data = raw.slice(0, raw.length - 64);
+    const hasHw = (data[12] & 1) === 1;
+    if (data.length !== (hasHw ? 19 : 13)) return { ok: false, reason: 'Key không đúng định dạng' };
+    let valid = false;
+    try { valid = crypto.verify(null, data, pk, raw.slice(raw.length - 64)); } catch (_) {}
+    if (!valid) return { ok: false, reason: 'Key không hợp lệ' };
+    let hw = '';
+    if (hasHw) { const h = data.slice(13, 19).toString('hex').toUpperCase(); hw = h.slice(0, 4) + '-' + h.slice(4, 8) + '-' + h.slice(8, 12); }
+    out = { id: data.slice(1, 6).toString('hex'), name: '', exp: data.readUInt32BE(6), hw: hw, max: data[11], tier: TIER_NAMES[data[10]] || '' };
+  } else {
+    const body = k.slice(PREFIX.length, dot);
+    let sig, info;
+    try {
+      sig = unb64u(k.slice(dot + 1));
+      info = JSON.parse(unb64u(body).toString('utf8'));
+    } catch (_) { return { ok: false, reason: 'Key không đúng định dạng' }; }
+    let valid = false;
+    try { valid = crypto.verify(null, Buffer.from(body), pk, sig); } catch (_) {}
+    if (!valid || !info || typeof info !== 'object' || !info.i) return { ok: false, reason: 'Key không hợp lệ' };
+    out = { id: String(info.i), name: String(info.n || ''), exp: Number(info.e) || 0, hw: info.h ? String(info.h) : '', max: Number(info.m) || 0, tier: info.t ? String(info.t).slice(0, 8) : '' };
+  }
   if (out.hw && out.hw !== machineId()) return { ok: false, reason: 'Key này gắn với máy khác (mã máy của bạn: ' + machineId() + ')', info: out };
   const now = Date.now();
   // chong chinh dong ho lui de keo dai han
@@ -175,4 +192,4 @@ function gate(port, auth, reason) {
   });
 }
 
-module.exports = { machineId, verifyKey, check, saveKey, readSavedKey, isRevoked, gate, PREFIX, b64u, unb64u, KEY_FILE, PUB_FILE };
+module.exports = { machineId, verifyKey, check, saveKey, readSavedKey, isRevoked, gate, PREFIX, TIER_NAMES, b64u, unb64u, KEY_FILE, PUB_FILE };
