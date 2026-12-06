@@ -57,7 +57,7 @@ function verifyKey(key, pub) {
   let valid = false;
   try { valid = crypto.verify(null, Buffer.from(body), pk, sig); } catch (_) {}
   if (!valid || !info || typeof info !== 'object' || !info.i) return { ok: false, reason: 'Key không hợp lệ' };
-  const out = { id: String(info.i), name: String(info.n || ''), exp: Number(info.e) || 0, hw: info.h ? String(info.h) : '', max: Number(info.m) || 0 };
+  const out = { id: String(info.i), name: String(info.n || ''), exp: Number(info.e) || 0, hw: info.h ? String(info.h) : '', max: Number(info.m) || 0, tier: info.t ? String(info.t).slice(0, 8) : '' };
   if (out.hw && out.hw !== machineId()) return { ok: false, reason: 'Key này gắn với máy khác (mã máy của bạn: ' + machineId() + ')', info: out };
   const now = Date.now();
   // chong chinh dong ho lui de keo dai han

@@ -2125,7 +2125,7 @@ __pixelBanner.showRunBanner('LIEMVN MULTI-AFK', 'DANG CHAY');
 
   const webHandlers = {
     cfg: cfg,
-    getLicense: () => ({ name: licInfo.name, exp: licInfo.exp, max: licInfo.max }),
+    getLicense: () => ({ tier: licInfo.tier, name: licInfo.name, exp: licInfo.exp, max: licInfo.max }),
     getAllAccounts() {
       return buildWebAccountsList(workers, rawCfg, cfg).map((st) => {
         const acc = findAccount(st.username);

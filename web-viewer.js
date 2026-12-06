@@ -363,7 +363,7 @@ function setBar(id, pct) {
 function showLic(l) {
   var e = byId("licInfo");
   if (!e) return;
-  e.textContent = l ? "Key: " + (l.name || "?") + " · " + (l.exp ? "hết hạn " + new Date(l.exp * 1000).toLocaleDateString("vi-VN") : "vĩnh viễn") + (l.max ? " · tối đa " + l.max + " acc" : "") : "";
+  e.textContent = l ? (l.tier ? "[" + l.tier + "] " : "Key: ") + (l.name || "?") + " · " + (l.exp ? "hết hạn " + new Date(l.exp * 1000).toLocaleDateString("vi-VN") : "vĩnh viễn") + (l.max ? " · tối đa " + l.max + " acc" : "") : "";
 }
 
 function renderRam(r) {
