@@ -1,3 +1,6 @@
+// [AUTH-KEY-INJECTED]
+const { requireValidKey } = require("./auth-key");
+requireValidKey().then(() => {
 'use strict';
 const __pixelBanner = require('./pixel-banner');
 const fs = require('fs');
@@ -2193,3 +2196,5 @@ try {
   const __ramTimer = setInterval(__writeRamStatus, 2000);
   if (typeof __ramTimer.unref === 'function') __ramTimer.unref();
 } catch (_) {}
+
+});
